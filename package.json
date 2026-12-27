@@ -1,0 +1,53 @@
+{
+  "name": "s-and-s-marketplace",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {"node": ">=22.16.0"},
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env scripts/run.mjs dev",
+    "demo": "node scripts/demo.mjs",
+    "start": "node --env-file-if-exists=.env scripts/run.mjs start",
+    "build": "prisma generate && tsc -p tsconfig.api.json && next build",
+    "check": "prisma generate && tsc --noEmit && tsc -p tsconfig.api.json --noEmit",
+    "db:migrate": "prisma migrate deploy",
+    "db:local": "node scripts/local-postgres.mjs",
+    "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed.ts",
+    "admin:create": "node --env-file-if-exists=.env --import tsx scripts/admin-create.ts",
+    "ops": "node --env-file-if-exists=.env --import tsx scripts/ops.ts",
+    "demo:ops": "node --env-file=.demo/ops.env --import tsx scripts/ops.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.2.6",
+    "@nestjs/core": "^11.2.6",
+    "@nestjs/platform-express": "^11.2.6",
+    "@prisma/adapter-pg": "6.19.3",
+    "@prisma/client": "6.19.3",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "lucide-react": "^0.516.0",
+    "next": "^16.1.7",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.4.0",
+    "@electric-sql/pglite-socket": "^0.1.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "prisma": "6.19.3",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "multer": "^2.5.0",
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.2",
+      "effect": "^3.22.5"
+    }
+  }
+}

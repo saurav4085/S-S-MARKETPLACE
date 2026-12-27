@@ -1,0 +1,9 @@
+node_modules/
+.next/
+dist/
+.demo/
+.local-postgres/
+.local-admin/
+.env
+*.tsbuildinfo
+next-env.d.ts

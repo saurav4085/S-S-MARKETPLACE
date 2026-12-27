@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "CommonJS", "moduleResolution": "node",
+    "outDir": "dist", "rootDir": ".", "strict": true, "skipLibCheck": true,
+    "esModuleInterop": true, "experimentalDecorators": true, "emitDecoratorMetadata": true
+  },
+  "include": ["api/**/*.ts", "scripts/*.ts", "shared/*.ts"]
+}

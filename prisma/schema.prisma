@@ -1,0 +1,238 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  VENDOR
+  ADMIN
+}
+
+enum Approval {
+  PENDING
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum Channel {
+  ONLINE
+  WALK_IN
+}
+
+enum PaymentState {
+  PENDING
+  PAID
+  RECORDED_IN_STORE
+}
+
+enum Stage {
+  BOOKED
+  BUILDING
+  BUILT
+  READY
+  DISPATCHED
+  OUT_FOR_DELIVERY
+  DELIVERED
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  name         String
+  phone        String
+  address      String    @default("")
+  role         Role
+  createdAt    DateTime  @default(now())
+  vendor       Vendor?
+  sessions     Session[]
+  orders       Order[]   @relation("CustomerOrders")
+  productReviews ProductReview[]
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Vendor {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @unique @db.Uuid
+  user        User      @relation(fields: [userId], references: [id])
+  studio      String
+  city        String
+  status      Approval  @default(PENDING)
+  blockedAt   DateTime?
+  kyc         Kyc?
+  products    Product[]
+  orders      Order[]
+  reviews     Review[]
+}
+
+model Kyc {
+  vendorId    String   @id @db.Uuid
+  vendor      Vendor   @relation(fields: [vendorId], references: [id])
+  contentType String
+  ciphertext  Bytes
+  createdAt   DateTime @default(now())
+}
+
+model Product {
+  id          String    @id @default(uuid()) @db.Uuid
+  vendorId    String    @db.Uuid
+  vendor      Vendor    @relation(fields: [vendorId], references: [id])
+  name        String
+  category    String
+  description String
+  wood        String
+  materials   String?
+  dimensions  String
+  basePrice   Int
+  buildDays   Int
+  images      String[]
+  status      Approval  @default(PENDING)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  items       OrderItem[]
+  reviews     ProductReview[]
+
+  @@index([status, category])
+  @@index([vendorId, status])
+}
+
+model ProductReview {
+  id         String   @id @default(uuid()) @db.Uuid
+  productId  String   @db.Uuid
+  product    Product  @relation(fields: [productId], references: [id])
+  customerId String   @db.Uuid
+  customer   User     @relation(fields: [customerId], references: [id])
+  score      Int
+  comment    String
+  updatedAt  DateTime @updatedAt
+
+  @@unique([productId, customerId])
+  @@index([productId, updatedAt])
+}
+
+model Order {
+  id              String       @id @default(uuid()) @db.Uuid
+  customerId      String?      @db.Uuid
+  customer        User?        @relation("CustomerOrders", fields: [customerId], references: [id])
+  vendorId        String       @db.Uuid
+  vendor          Vendor       @relation(fields: [vendorId], references: [id])
+  customerName    String
+  customerPhone   String
+  shippingAddress String
+  channel         Channel
+  paymentState    PaymentState @default(PENDING)
+  providerOrder   String?      @unique
+  providerPayment String?      @unique
+  stage           Stage        @default(BOOKED)
+  total           Int
+  requestId       String       @unique
+  createdAt       DateTime     @default(now())
+  items           OrderItem[]
+  events          OrderEvent[]
+  support         SupportRequest[]
+  review          Review?
+  assignment      DeliveryAssignment?
+
+  @@index([customerId, createdAt])
+  @@index([vendorId, createdAt])
+}
+
+model OrderItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  orderId     String  @db.Uuid
+  order       Order   @relation(fields: [orderId], references: [id])
+  productId   String  @db.Uuid
+  product     Product @relation(fields: [productId], references: [id])
+  name        String
+  wood        String
+  dimensions  String
+  basePrice   Int
+  markup      Int
+  unitPrice   Int
+  quantity    Int
+  buildDays   Int
+
+  @@index([orderId])
+}
+
+model OrderEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @db.Uuid
+  order     Order    @relation(fields: [orderId], references: [id])
+  stage     Stage
+  createdAt DateTime @default(now())
+
+  @@unique([orderId, stage])
+}
+
+model SupportRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @db.Uuid
+  order     Order    @relation(fields: [orderId], references: [id])
+  type      String
+  message   String
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now())
+
+  @@unique([orderId, type])
+}
+
+model Review {
+  id        String  @id @default(uuid()) @db.Uuid
+  orderId   String  @unique @db.Uuid
+  order     Order   @relation(fields: [orderId], references: [id])
+  vendorId  String  @db.Uuid
+  vendor    Vendor  @relation(fields: [vendorId], references: [id])
+  score     Int
+
+  @@index([vendorId])
+}
+
+model AuditEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  entityId  String
+  action    String
+  actorId   String?  @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model DeliveryPartner {
+  id            String               @id @default(uuid()) @db.Uuid
+  name          String
+  email         String               @unique
+  phone         String
+  city          String
+  vehicle       String
+  status        Approval             @default(PENDING)
+  blockedAt     DateTime?
+  kycType       String?
+  kycCiphertext Bytes?
+  createdAt     DateTime             @default(now())
+  assignments   DeliveryAssignment[]
+}
+
+model DeliveryAssignment {
+  orderId    String          @id @db.Uuid
+  order      Order           @relation(fields: [orderId], references: [id])
+  partnerId  String          @db.Uuid
+  partner    DeliveryPartner @relation(fields: [partnerId], references: [id])
+  assignedAt DateTime        @default(now())
+
+  @@index([partnerId])
+}

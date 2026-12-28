@@ -167,3 +167,6 @@
   .tableWrap small { font-size: .72rem; }
   .bar { grid-template-columns: 116px 1fr minmax(16px,auto); }
 }
+
+.controls > div { min-width: 0; flex: 1; }
+.controls > div > button { font-size: .86rem; font-weight: 600; min-height: 41px; }

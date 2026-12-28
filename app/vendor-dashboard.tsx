@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { categories, sellingPrice, stageLabels, stages } from '../shared/catalog';
 import { api, documentPayload, field, FurniturePhoto, messageOf, Modal, money, niceDate, Notice, shortOrder, type Order, type Stage, type User } from './client';
 import { OrderSummary, OrderTimeline } from './orders';
+import { Dropdown } from './dropdown';
 
 type Status = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ARCHIVED';
 type Listing = { id: string; name: string; category: string; description: string; wood: string; materials: string | null; dimensions: string;
@@ -194,7 +195,8 @@ export function ListingEditor({ listing, close, onSave, fields, persist }: {
       {fields}
       <div className="form-grid">
         <label>Product name<input name="name" defaultValue={listing?.name} required minLength={2} /></label>
-        <label>Category<select name="category" defaultValue={listing?.category}>{categories.map(value => <option key={value}>{value}</option>)}</select></label>
+        <Dropdown label="Category" name="category" defaultValue={listing?.category}
+          options={categories.map(category => ({ id: category, label: category }))} />
         <label>Wood or material<input name="wood" defaultValue={listing?.wood} required minLength={2} /></label>
         <label>Dimensions<input name="dimensions" placeholder="Width × depth × height, in cm" defaultValue={listing?.dimensions} required minLength={2} /></label>
         <label>Base price (₹)<input type="number" min="1" max="80000" step=".01" value={base} onChange={event => setBase(event.target.value)} required /></label>
@@ -229,7 +231,9 @@ function Booking({ products, close, saved }: { products: Listing[]; close: () =>
   return <Modal title="Walk-in booking" close={close}>
     <p className="muted">Use this form for an order paid at the studio.</p>
     <form className="stack" onSubmit={submit}>
-      <label>Product<select name="product">{products.map(product => <option key={product.id} value={product.id}>{product.name} · {money(sellingPrice(product.basePrice))}</option>)}</select></label>
+      <Dropdown label="Product" name="product" options={products.map(product => ({
+        id: product.id, label: product.name + ' · ' + money(sellingPrice(product.basePrice))
+      }))} />
       <label>Quantity<input type="number" name="quantity" min="1" max="20" defaultValue="1" required /></label>
       <label>Customer name<input name="name" required /></label>
       <label>Customer mobile number<input type="tel" name="phone" required /></label>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { stageLabels } from '../shared/catalog';
 import { api, field, messageOf, Modal, money, niceDate, Notice, shortOrder, StarRating, type Order, type PaymentMode } from './client';
 import { pay } from './checkout';
+import { Dropdown } from './dropdown';
 
 export function OrderSummary({ order }: { order: Order }) {
   return <div>
@@ -92,7 +93,11 @@ function CustomerOrderDetails({ order, close, refresh }: { order: Order; close: 
       <h3>Order support</h3>
       {order.support.map(request => <div className="support-request" key={request.id}><span className="badge pending">{request.status}</span><strong>{request.type}</strong><p>{request.message}</p></div>)}
       {showSupport ? <form className="stack" onSubmit={support}>
-        <label>Request type<select name="type"><option value="HELP">Order question</option>{order.stage === 'DELIVERED' && <option value="RETURN">Return request</option>}{order.paymentState !== 'PENDING' && <option value="REFUND">Refund request</option>}</select></label>
+        <Dropdown label="Request type" name="type" options={[
+          { id: 'HELP', label: 'Order question' },
+          ...(order.stage === 'DELIVERED' ? [{ id: 'RETURN', label: 'Return request' }] : []),
+          ...(order.paymentState !== 'PENDING' ? [{ id: 'REFUND', label: 'Refund request' }] : [])
+        ]} />
         <label>How can we help?<textarea name="message" required minLength={10} maxLength={1000} /></label>
         <div className="button-row"><button className="button solid" disabled={busy}>Submit request</button><button type="button" className="button outline" onClick={() => setShowSupport(false)}>Cancel</button></div>
       </form> : <button className="button outline" onClick={() => setShowSupport(true)}>Request help</button>}

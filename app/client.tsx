@@ -1,10 +1,11 @@
 'use client';
 
+import { startLoading, finishLoading } from './loading-overlay';
 import { Armchair, Star, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { stages } from '../shared/catalog';
 
-export type User = { id: string; name: string; email: string; phone: string; address: string; role: 'CUSTOMER' | 'VENDOR' | 'ADMIN' };
+export type User = { id: string; name: string; email: string; phone: string; address: string; dateOfBirth?: string; role: 'CUSTOMER' | 'VENDOR' | 'ADMIN' };
 export type Product = {
   productRating: number | null;
   id: string; name: string; category: string; description: string; wood: string; materials: string | null; dimensions: string; images: string[];
@@ -21,6 +22,9 @@ export type Order = {
 };
 
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  const showLoader = method === 'GET' || path === 'auth/login' || path === 'auth/register';
+  if (showLoader) startLoading();
+  try {
   const response = await fetch('/api/' + path, {
     method, cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'X-Marketplace': '1' },
@@ -29,6 +33,7 @@ export async function api<T>(path: string, method = 'GET', data?: unknown): Prom
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.message ?? 'Could not reach the marketplace. Try again.');
   return result as T;
+  } finally { if (showLoader) finishLoading(); }
 }
 
 export const money = (paise: number) => new Intl.NumberFormat('en-IN', {

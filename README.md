@@ -19,7 +19,7 @@ Open the [customer storefront](http://localhost:3000/) or [vendor portal](http:/
 | Vendor | `vendor@grain.demo` | `GrainDemo2026!` |
 | Second vendor | `studio@grain.demo` | `GrainDemo2026!` |
 
-The demo runs embedded PostgreSQL via PGlite and stores local state under `.demo/`. It seeds four listings and example order histories. Demo checkout records a simulated payment and moves the order into the vendor queue. Keep the terminal running while using the demo. Use sample data and documents.
+The demo runs embedded PostgreSQL via PGlite and stores local state under `.demo/`. It seeds 100 products across 10 categories with three images per product and example order histories. Demo checkout records a simulated payment and moves the order into the vendor queue. Keep the terminal running while using the demo. Use sample data and documents.
 
 ## Run against a PostgreSQL server
 

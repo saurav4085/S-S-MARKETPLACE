@@ -2,17 +2,17 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Menu, Package, ShoppingBag, Store, UserRound, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ShoppingBag, Store, UserRound } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { CategoryNavigation } from './customer/categories';
 import { StorefrontContext } from './customer/storefront';
 import { api, field, FurniturePhoto, messageOf, Modal, Notice, type PaymentMode, type Product, type User } from './client';
 import { ProfileForm } from './customer/profile-form';
 import { VendorDashboard, type VendorTab } from './vendor-dashboard';
 
 type Cart = Record<string, number>;
-type ModalName = 'auth' | 'profile' | null;
+type ModalName = 'profile' | null;
 const cartKey = 'treepat.cart';
-const demoPassword = 'GrainDemo2026!';
 
 function brandHome(user?: User | null) {
   if (user?.role === 'CUSTOMER') return '/customer';
@@ -45,32 +45,60 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
   const [user, setUser] = useState<User | null>(null);
   const [signedInResolved, setSignedInResolved] = useState(false);
   const [modal, setModal] = useState<ModalName>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [vendorTab, setVendorTab] = useState<VendorTab>('Overview');
   const [cart, setCart] = useState<Cart>({});
   const [cartReady, setCartReady] = useState(false);
+  const [cartOwner, setCartOwner] = useState<string | null>(null);
+  const cartSave = useRef<Promise<unknown>>(Promise.resolve());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [checkoutMessage, setCheckoutMessage] = useState('');
 
-  useEffect(() => {
-    if (vendorPage) return;
-    try {
-      const saved: Cart = JSON.parse(sessionStorage.getItem(cartKey) ?? '{}');
-      setCart(Object.fromEntries(Object.entries(saved).filter(([, qty]) =>
-        Number.isInteger(qty) && qty > 0 && qty <= 20)));
-    } catch { /* Storage may be blocked or contain an invalid cart. */ }
-    setCartReady(true);
-  }, [vendorPage]);
 
   useEffect(() => {
-    if (!cartReady || vendorPage) return;
-    try {
-      if (Object.keys(cart).length) sessionStorage.setItem(cartKey, JSON.stringify(cart));
-      else sessionStorage.removeItem(cartKey);
-    } catch { /* The in-memory cart still works without storage. */ }
-  }, [cart, cartReady, vendorPage]);
+    if (vendorPage || !signedInResolved) return;
+    let active = true;
+    setCartReady(false);
+    const owner = user?.role === 'CUSTOMER' ? user.id : 'guest';
+    async function restore() {
+      try {
+        let saved: Cart = {};
+        if (owner !== 'guest') {
+          await cartSave.current.catch(() => undefined);
+          saved = await api<Cart>('cart');
+          const guest: Cart = JSON.parse(sessionStorage.getItem(cartKey) ?? '{}');
+          const validGuest = Object.entries(guest).filter(([,qty])=>Number.isInteger(qty)&&qty>0&&qty<=20);
+          if (validGuest.length) {
+            for (const [id,qty] of validGuest) saved[id] = Math.max(saved[id] ?? 0, qty);
+            await api('cart', 'PATCH', saved);
+            sessionStorage.removeItem(cartKey);
+          }
+        } else saved = JSON.parse(sessionStorage.getItem(cartKey) ?? '{}');
+        if (!active) return;
+        setCart(Object.fromEntries(Object.entries(saved).filter(([,qty])=>Number.isInteger(qty)&&qty>0&&qty<=20)));
+        setCartOwner(owner);
+        setCartReady(true);
+      } catch {
+        if (active) setFeedback('Could not restore your cart. Refresh the page to try again.');
+      }
+    }
+    void restore();
+    return () => { active = false; };
+  }, [vendorPage, signedInResolved, user?.id]);
+
+  useEffect(() => {
+    if (!cartReady || vendorPage || cartOwner !== (user?.id ?? 'guest')) return;
+    if (cartOwner !== 'guest') {
+      cartSave.current = cartSave.current.catch(() => undefined).then(() => api('cart','PATCH',cart))
+        .catch(() => { setFeedback('Your cart could not be saved. Please try again.'); });
+    } else {
+      try {
+        if (Object.keys(cart).length) sessionStorage.setItem(cartKey, JSON.stringify(cart));
+        else sessionStorage.removeItem(cartKey);
+      } catch { /* The cart can still be used if browser storage is unavailable. */ }
+    }
+  }, [cart, cartReady, cartOwner, vendorPage, user?.id]);
 
   const refreshCatalogue = useCallback(async () => {
     try {
@@ -99,7 +127,6 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
   }, [feedback]);
 
   useEffect(() => {
-    setMenuOpen(false);
     setModal(null);
     setFeedback('');
   }, [pathname]);
@@ -108,8 +135,8 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
   const cartCount = cartItems.reduce((sum, item) => sum + cart[item.id], 0);
 
   function changeQuantity(product: Product, delta: number) {
-    if (cartItems.length && cartItems[0].vendor.id !== product.vendor.id) {
-      setFeedback('Your cart contains products from ' + cartItems[0].vendor.studio + '. Check out or remove them before adding another studio.');
+    if (!cartReady || cartOwner !== (user?.id ?? 'guest')) {
+      setFeedback('Your cart is loading. Please try again in a moment.');
       return;
     }
     if (!products.some(item => item.id === product.id)) setProducts(previous => [...previous, product]);
@@ -131,6 +158,11 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
 
   async function signOut() {
     try {
+      if (!vendorPage && user?.role === 'CUSTOMER' && cartReady) {
+        await cartSave.current;
+        await api('cart', 'PATCH', cart);
+      }
+      setCartReady(false);
       await api('auth/logout', 'POST');
       setUser(null);
       setVendorTab('Overview');
@@ -142,31 +174,29 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
   }
 
   function signIn() {
-    setMenuOpen(false);
-    setModal('auth');
+    router.push('/sign-in?portal=' + (vendorPage ? 'vendor' : 'customer') + '&next=' + encodeURIComponent(pathname));
   }
 
   const wrongPortal = signedInResolved && user && (vendorPage ? user.role !== 'VENDOR' : user.role !== 'CUSTOMER');
   if (wrongPortal) return <main className="portal-redirect"><p className="empty">Taking you to your portal…</p></main>;
 
+  const overSlideshow = pathname === '/customer' && !loadError && products.length > 0;
+  const productCategory = pathname.startsWith('/customer/products/')
+    ? products.find(product => pathname === '/customer/products/' + product.id)?.category : undefined;
+
   return <>
-    <header className="site-header">
-      <div className={vendorPage ? 'header-inner vendor-header' : 'header-inner'}>
-        {!vendorPage && <button className="icon-button mobile-menu" aria-label="Toggle menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>}
-        <Brand user={signedInResolved ? user : undefined} onHome={() => {
-          setMenuOpen(false);
-          setVendorTab('Overview');
-        }} />
-        {!vendorPage && <nav className={'main-nav' + (menuOpen ? ' open' : '')} aria-label="Main navigation">
-          <Link href="/customer" onClick={() => setMenuOpen(false)} aria-current={pathname === '/customer' ? 'page' : undefined}>Highlights</Link>
-          <Link href="/customer/browse" onClick={() => setMenuOpen(false)} aria-current={pathname === '/customer/browse' || pathname.startsWith('/customer/products/') ? 'page' : undefined}>Products</Link>
-        </nav>}
+    <header className={overSlideshow ? 'site-header over-slideshow' : 'site-header'}>
+      <div className={vendorPage ? 'header-inner vendor-header' : 'header-inner customer-header'}>
+        <Brand user={signedInResolved ? user : undefined} onHome={() => setVendorTab('Overview')} />
+        {!vendorPage && <Suspense>
+          <CategoryNavigation key={pathname} productCategory={productCategory} />
+        </Suspense>}
         <div className="header-actions">
-          {!vendorPage && user ? <AccountMenu key={pathname} signOut={signOut} /> :
+          {!vendorPage && user ? <Link className="icon-button account-trigger" href="/customer/profile" aria-label="Your profile" aria-current={pathname === '/customer/profile' ? 'page' : undefined}><UserRound size={21} /></Link> :
             <button className="icon-button account-trigger" aria-label={user ? 'Your account' : 'Sign in'} onClick={() => user ? setModal('profile') : signIn()}>
               <UserRound size={21} />{!vendorPage && signedInResolved && <span>Sign in</span>}
             </button>}
-          {!vendorPage && <Link className="icon-button bag-trigger" href="/customer/cart" onClick={() => setMenuOpen(false)}
+          {!vendorPage && <Link className="icon-button bag-trigger" href="/customer/cart"
             aria-current={pathname === '/customer/cart' ? 'page' : undefined}
             aria-label={'Shopping cart, ' + cartCount + (cartCount === 1 ? ' item' : ' items')}>
             <ShoppingBag size={21} /><span>{cartCount}</span>
@@ -182,14 +212,14 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
             <Store size={30} strokeWidth={1.5} /><p className="eyebrow">Vendor portal</p>
             <h1>Your studio,<br /> all in one place.</h1>
             <p>Manage your listings, take walk-in bookings, and keep customers up to date as each product comes together.</p>
-            {signedInResolved && <button className="button solid" onClick={() => setModal('auth')}>{user ? 'Switch to a vendor account' : 'Sign in or register'}</button>}
+            {signedInResolved && <button className="button solid" onClick={signIn}>{user ? 'Switch to a vendor account' : 'Sign in or register'}</button>}
           </div>
           <FurniturePhoto src="/furniture/hero.jpg" alt="A living room furnished with wood and soft textiles" eager />
         </div>}
     </main> : <main>
       <StorefrontContext.Provider value={{
         products, mostOrderedIds, cart, cartItems, changeQuantity, completeCheckout, refreshCatalogue, user, signedInResolved, signIn,
-        saveUser: setUser, paymentMode, checkoutMessage
+        saveUser: setUser, signOut, paymentMode, checkoutMessage
       }}>
         {pathname === '/customer' || pathname === '/customer/browse' || pathname === '/customer/cart' ? (
           loading ? <p className="empty">Loading the collection…</p> : loadError ?
@@ -199,94 +229,8 @@ export function Marketplace({ vendorPage = false, children }: { vendorPage?: boo
     </main>}
 
     {feedback && <div className="toast" role="status">{feedback}</div>}
-    {modal === 'auth' && <AuthDialog vendorPage={vendorPage} demo={paymentMode === 'demo'} close={() => setModal(null)} onUser={account => {
-      setUser(account);
-      setModal(null);
-    }} />}
     {modal === 'profile' && user && <Modal title="Your account" close={() => setModal(null)}>
       <ProfileForm user={user} save={setUser} signOut={signOut} />
     </Modal>}
   </>;
-}
-
-function AccountMenu({ signOut }: { signOut: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: PointerEvent) {
-      if (!container.current?.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [open]);
-
-  return <div className="account-menu" ref={container}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
-    onKeyDown={event => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        trigger.current?.focus();
-      }
-    }}>
-    <button ref={trigger} className="icon-button account-trigger" aria-label="Your account"
-      aria-expanded={open} aria-controls="account-options" onClick={() => setOpen(!open)}>
-      <UserRound size={21} />
-    </button>
-    {open && <nav id="account-options" aria-label="Your account" onClick={() => setOpen(false)}>
-      <Link href="/customer/profile"><UserRound size={17} />Profile</Link>
-      <Link href="/customer/orders"><Package size={17} />My orders</Link>
-      <button onClick={signOut}><LogOut size={17} />Logout</button>
-    </nav>}
-  </div>;
-}
-
-function AuthDialog({ vendorPage, demo, onUser, close }: { vendorPage: boolean; demo: boolean; onUser: (user: User) => void; close: () => void }) {
-  const [register, setRegister] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const defaultRole = vendorPage ? 'VENDOR' : 'CUSTOMER';
-  async function submit(path: string, payload: object) {
-    setBusy(true); setError('');
-    try {
-      const account = await api<User>(path, 'POST', payload);
-      const expectedRole = vendorPage ? 'VENDOR' : 'CUSTOMER';
-      if (account.role !== expectedRole) {
-        await api('auth/logout', 'POST').catch(() => undefined);
-        throw new Error(`This is a ${account.role.toLowerCase()} account. Please use the ${account.role.toLowerCase()} portal.`);
-      }
-      onUser(account);
-    }
-    catch (failure) { setError(messageOf(failure)); }
-    finally { setBusy(false); }
-  }
-  function handleAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const credentials = { email: field(form, 'email').trim(), password: field(form, 'password') };
-    const profile = { name: field(form, 'name'), phone: field(form, 'phone'), address: field(form, 'address'), role: defaultRole };
-    void submit(register ? 'auth/register' : 'auth/login', register ? {
-      ...credentials, ...profile, ...(vendorPage ? { studio: field(form, 'studio'), city: field(form, 'city') } : {})
-    } : credentials);
-  }
-  return <Modal title={register ? (vendorPage ? 'Register your studio' : 'Create an account') : 'Sign in'} close={close}>
-    <form className="stack" onSubmit={handleAuth}>
-      {register && <label>Full name<input name="name" required minLength={2} maxLength={120} autoComplete="name" /></label>}
-      <label>Email<input type="email" name="email" required autoComplete="username" /></label>
-      <label>Password<input type="password" name="password" required minLength={6} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} /></label>
-      {register && <>
-        <label>Mobile number<input type="tel" name="phone" required autoComplete="tel" /></label>
-        <label>{vendorPage ? 'Studio address' : 'Default address'}<textarea name="address" minLength={8} maxLength={400} autoComplete="street-address" required /></label>
-        {vendorPage && <div className="form-grid"><label>Studio name<input name="studio" required /></label><label>City<input name="city" required /></label></div>}
-      </>}
-      <Notice text={error} error />
-      <button className="button solid" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
-    </form>
-    <div className="auth-options">
-      <button className="text-button" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Already have an account? Sign in' : 'Create an account'}</button>
-      {demo && !register && <button className="button outline" disabled={busy} onClick={() => submit('auth/login', { email: vendorPage ? 'vendor@grain.demo' : 'customer@grain.demo', password: demoPassword })}>Use demo {vendorPage ? 'vendor' : 'customer'}</button>}
-    </div>
-  </Modal>;
 }

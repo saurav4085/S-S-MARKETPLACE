@@ -47,11 +47,14 @@ model User {
   email        String    @unique
   passwordHash String
   name         String
+  dateOfBirth  String    @default("")
   phone        String
   address      String    @default("")
   role         Role
   createdAt    DateTime  @default(now())
   vendor       Vendor?
+  cart         CustomerCart?
+  addresses    Address[]
   sessions     Session[]
   orders       Order[]   @relation("CustomerOrders")
   productReviews ProductReview[]
@@ -235,4 +238,25 @@ model DeliveryAssignment {
   assignedAt DateTime        @default(now())
 
   @@index([partnerId])
+}
+
+model Address {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName String
+  lastName String
+  address String
+  city String
+  state String
+  pinCode String
+  phone String
+  @@index([userId])
+}
+
+model CustomerCart {
+  userId String @id @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items Json
+  saved Json @default("[]")
 }

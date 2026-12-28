@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './styles.css';
+import { LoadingOverlay } from './loading-overlay';
 
 export const metadata: Metadata = {
   title: 'Treepat | Furniture marketplace',
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en"><body>{children}<LoadingOverlay /></body></html>;
 }

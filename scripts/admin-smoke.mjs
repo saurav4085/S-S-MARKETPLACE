@@ -58,7 +58,7 @@ const downloaded = await request('admin/kyc/vendors/' + studio.id, { cookie: adm
 assert.deepEqual(downloaded.body, pdf);
 await patch('admin/vendors/' + studio.id + '/review', { decision: 'APPROVED', reviewedAt: studio.kyc.createdAt }, admin);
 
-const input = { name: 'QA Chair ' + nonce, category: 'Seating', description: 'A local synthetic chair listing.', wood: 'Oak',
+const input = { name: 'QA Chair ' + nonce, category: 'Chairs', description: 'A local synthetic chair listing.', wood: 'Oak',
   dimensions: '60 × 62 × 67 cm', basePrice: 500000, buildDays: 12, images: ['/furniture/chair.jpg'] };
 const listing = (await post('admin/products', { ...input, vendorId: studio.id }, admin)).body;
 assert.equal(listing.status, 'PENDING');

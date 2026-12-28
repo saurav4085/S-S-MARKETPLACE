@@ -1,4 +1,7 @@
-export const categories = ['Seating', 'Tables', 'Storage', 'Bedroom'] as const;
+export const categories = [
+  'Tables', 'Chairs', 'Beds', 'Sofas & Benches', 'Storage',
+  'Mirrors', 'Artifacts', 'Lighting', 'Kitchenware', 'Planters'
+] as const;
 export const stages = ['BOOKED', 'BUILDING', 'BUILT', 'READY', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
 export const stageLabels = {
   BOOKED: 'Order placed', BUILDING: 'Building', BUILT: 'Build complete',

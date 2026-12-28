@@ -6,6 +6,7 @@ import { periods, totals, type Channel, type Day, type Period, type Sales, type 
 import { stages, stageLabels } from '../../shared/catalog';
 import { api, messageOf, money, Notice } from '../client';
 import styles from './analytics.module.css';
+import { Dropdown } from '../dropdown';
 
 const metrics = [
   { key: 'gross', name: 'Gross sales', icon: IndianRupee },
@@ -61,17 +62,10 @@ export function Analytics({ select }: { select: SelectSection }) {
     <div className={styles.toolbar}>
       <h1>Analytics</h1>
       <div className={styles.controls}>
-        <label>
-          <select aria-label="Sales channel" value={channel} onChange={e => setChannel(e.target.value as Channel)}>
-            <option value="ALL">All channels</option><option value="ONLINE">Online</option><option value="WALK_IN">Walk-in</option>
-          </select><ChevronDown size={15} />
-        </label>
-        <label>
-          <CalendarDays size={16} />
-          <select aria-label="Date range" value={period} onChange={e => setPeriod(Number(e.target.value) as Period)}>
-            {periods.map(n => <option key={n} value={n}>{periodLabel(n)}</option>)}
-          </select><ChevronDown size={15} />
-        </label>
+        <Dropdown<Channel> label="Sales channel" compact value={channel} onChange={setChannel}
+          options={[{ id: 'ALL', label: 'All channels' }, { id: 'ONLINE', label: 'Online' }, { id: 'WALK_IN', label: 'Walk-in' }]} />
+        <Dropdown<Period> label="Date range" compact icon={<CalendarDays size={16} />} value={period} onChange={setPeriod}
+          options={periods.map(n => ({ id: n, label: periodLabel(n) }))} />
         <button className="button solid" disabled={loading || !!failure} onClick={() => data && download(data)}
           aria-label="Export daily sales as CSV" title="Export daily sales as CSV"><Download size={16} /><span>Export CSV</span></button>
       </div>
@@ -221,7 +215,7 @@ function Trend({ current, previous, metric }: { current: Day[]; previous: Day[];
   </section>;
 }
 
-const palette = ['#115844', '#43a67a', '#d09a55', '#98b5c3', '#8780ae', '#9c7154'];
+const palette = ['#115844', '#43a67a', '#d09a55', '#98b5c3', '#8780ae', '#9c7154', '#b75b65', '#42728c', '#9eac55', '#b889ab'];
 
 function CategoryChart({ data, total }: { data: SalesReport; total: number }) {
   const [highlight, setHighlight] = useState<string | null>(null);

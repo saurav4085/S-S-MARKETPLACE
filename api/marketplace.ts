@@ -12,7 +12,7 @@ import { advanceOrder } from './order-stage';
 import * as schema from './schemas';
 import { checkPassword, cookieOptions, hash, hashPassword, parse, rateLimit, sessionCookie, token, validatedKyc } from './security';
 
-const userFields = { id: true, name: true, email: true, role: true, phone: true, address: true } as const;
+const userFields = { id: true, name: true, email: true, role: true, phone: true, address: true, dateOfBirth: true } as const;
 const vendorFields = { id: true, studio: true, city: true, status: true, kyc: { select: { createdAt: true } } } as const;
 const published = { status: 'APPROVED', vendor: { status: 'APPROVED', blockedAt: null } } as const;
 const publicProduct = {
@@ -78,6 +78,66 @@ async function openSession(req: Request, res: Response, userId: string) {
 
 @Controller('api')
 export class Marketplace {
+
+
+
+  @Get('saved')
+  async savedProducts(@Req() req: Request) {
+    const user = await userFor(req, 'CUSTOMER');
+    const row = await db.customerCart.findUnique({ where: { userId: user.id } });
+    return Array.isArray(row?.saved) ? row.saved : [];
+  }
+  @Post('saved/:id')
+  async saveProduct(@Req() req: Request, @Param('id') id: string) {
+    const user = await userFor(req, 'CUSTOMER');
+    const productId = parse(schema.uuid, id);
+    const { saved } = parse(schema.saveProduct, req.body);
+    await db.$transaction(async tx => {
+      await tx.customerCart.upsert({where:{userId:user.id},create:{userId:user.id,items:{}},update:{}});
+      await tx.$queryRawUnsafe('SELECT 1 FROM "CustomerCart" WHERE "userId" = $1::uuid FOR UPDATE', user.id);
+      const row = await tx.customerCart.findUniqueOrThrow({where:{userId:user.id}});
+      const ids = Array.isArray(row.saved) ? row.saved.filter((x): x is string => typeof x === 'string') : [];
+      const next = ids.filter(x=>x!==productId);
+      if(saved) next.push(productId);
+      await tx.customerCart.update({where:{userId:user.id},data:{saved:next}});
+    });
+    return { saved };
+  }
+  @Get('cart')
+  async customerCart(@Req() req: Request) {
+    const user = await userFor(req, 'CUSTOMER');
+    return (await db.customerCart.findUnique({ where: { userId: user.id } }))?.items ?? {};
+  }
+  @Patch('cart')
+  async saveCustomerCart(@Req() req: Request) {
+    const user = await userFor(req, 'CUSTOMER');
+    const items = parse(schema.customerCart, req.body);
+    await db.customerCart.upsert({ where: { userId: user.id }, create: { userId: user.id, items }, update: { items } });
+    return { saved: true };
+  }
+  @Get('addresses')
+  async addresses(@Req() req: Request) {
+    const user = await userFor(req, 'CUSTOMER');
+    return db.address.findMany({ where: { userId: user.id } });
+  }
+  @Post('addresses')
+  async addAddress(@Req() req: Request) {
+    const user = await userFor(req, 'CUSTOMER');
+    return db.address.create({ data: { ...parse(schema.savedAddress, req.body), userId: user.id } });
+  }
+  @Patch('addresses/:id')
+  async editAddress(@Req() req: Request, @Param('id') id: string) {
+    const user = await userFor(req, 'CUSTOMER');
+    const result = await db.address.updateMany({ where: { id: parse(schema.uuid, id), userId: user.id }, data: parse(schema.savedAddress, req.body) });
+    if (!result.count) throw new NotFoundException('Address not found.');
+    return { saved: true };
+  }
+  @Post('addresses/:id/remove')
+  async removeAddress(@Req() req: Request, @Param('id') id: string) {
+    const user = await userFor(req, 'CUSTOMER');
+    await db.address.deleteMany({ where: { id: parse(schema.uuid, id), userId: user.id } });
+    return { removed: true };
+  }
   @Get('health')
   async health() {
     await db.$queryRaw`SELECT 1`;
@@ -106,7 +166,7 @@ export class Marketplace {
         .slice(0, 4).map(product => product.id),
       products: products.map(({ basePrice, _count, ...product }) => {
         const score = productScores.get(product.id);
-        const samples = demoReviews(product.category);
+        const samples = demoReviews(product);
         const count = (score?._count ?? 0) + samples.length;
         const sum = samples.reduce((total, review) => total + review.score, score?._sum.score ?? 0);
         return {
@@ -142,7 +202,7 @@ export class Marketplace {
       ...reviews.map(({ customer, customerId, ...review }) => ({
         ...review, author: customer.name.split(/\s+/)[0], mine: user?.id === customerId
       })),
-      ...demoReviews(product.category)
+      ...demoReviews(product)
     ];
     return {
       ...details, price: sellingPrice(basePrice), rating: studio._avg.score, reviewCount: studio._count,
@@ -170,11 +230,11 @@ export class Marketplace {
   @Post('auth/register')
   async register(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     rateLimit('register:' + req.ip, 12);
-    const { password, studio, city, ...data } = parse(schema.register, req.body);
+    const { password, studio, city, delivery, ...data } = parse(schema.register, req.body);
     const passwordHash = await hashPassword(password);
     try {
       const user = await db.user.create({
-        data: { ...data, passwordHash, vendor: data.role === 'VENDOR' ? { create: { studio: studio!, city: city! } } : undefined },
+        data: { ...data, passwordHash, ...(delivery && data.role === 'CUSTOMER' ? { addresses: { create: delivery } } : {}), vendor: data.role === 'VENDOR' ? { create: { studio: studio!, city: city! } } : undefined },
         select: userFields
       });
       await openSession(req, res, user.id);

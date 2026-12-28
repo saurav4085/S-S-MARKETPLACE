@@ -41,7 +41,9 @@ try {
   for (const [table, migration] of [
     ['User', '202611270001_initial'],
     ['DeliveryPartner', '202611280001_admin_operations'],
-    ['ProductReview', '202612270001_product_reviews']
+    ['ProductReview', '202612270001_product_reviews'],
+    ['Address', '202612290001_addresses'],
+    ['CustomerCart', '202612290002_customer_cart']
   ]) {
     const { rows } = await database.query('SELECT to_regclass($1) AS present', ['public."' + table + '"']);
     if (!rows[0].present) {
@@ -49,6 +51,12 @@ try {
       await database.exec('BEGIN;\n' + sql + '\nCOMMIT;');
     }
   }
+
+  const savedColumn = await database.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'CustomerCart' AND column_name = 'saved'");
+  if (!savedColumn.rows.length) await database.exec(await readFile(new URL('../prisma/migrations/202612290003_saved_products/migration.sql', import.meta.url), 'utf8'));
+
+  const dobColumn = await database.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'User' AND column_name = 'dateOfBirth'");
+  if (!dobColumn.rows.length) await database.exec(await readFile(new URL('../prisma/migrations/202612290004_date_of_birth/migration.sql', import.meta.url), 'utf8'));
   await server.start();
   const port = Number(server.getServerConn().split(':').at(-1));
   const DATABASE_URL = 'postgresql://postgres@127.0.0.1:' + port + '/postgres?connection_limit=1&schema=public&sslmode=disable';

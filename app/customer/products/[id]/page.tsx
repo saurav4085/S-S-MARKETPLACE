@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Star, ZoomIn, ZoomOut } from 'lucide-react';
-import { useContext, useEffect, useRef, useState, type FormEvent } from 'react';
-import { countWords, reviewWordLimit } from '../../../../shared/reviews';
-import { StarRating, api, field, FurniturePhoto, messageOf, money, niceDate, Notice, type Product } from '../../../client';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { api, FurniturePhoto, messageOf, money, Notice, type Product } from '../../../client';
 import { CartControl, StorefrontContext } from '../../storefront';
+import { SavedButton } from '../../saved-button';
 import styles from './product.module.css';
 
 type Review = { id: string; author: string; mine: boolean; score: number; comment: string; updatedAt?: string; demo?: boolean };
@@ -20,7 +20,7 @@ export default function ProductPage() {
 }
 
 function ProductDetails({ id }: { id: string }) {
-  const { refreshCatalogue } = useContext(StorefrontContext)!;
+  const { products } = useContext(StorefrontContext)!;
   const [product, setProduct] = useState<Details | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -41,22 +41,12 @@ function ProductDetails({ id }: { id: string }) {
     </div>
   </div>;
   if (!product) return <p className="empty">Loading product…</p>;
-  const { reviews } = product;
-  const average = reviews.length ? reviews.reduce((sum, review) => sum + review.score, 0) / reviews.length : 0;
-
+  const related = products.filter(item => item.id !== id && item.category === product.category);
   return <article className={styles.page}>
-    <nav className={styles.crumb} aria-label="Breadcrumb">
-      <Link href="/customer/browse">Products</Link><ChevronRight size={15} />{product.category}
-    </nav>
     <div className={styles.overview}>
       <Gallery product={product} />
       <div className={styles.details}>
-        <p className="eyebrow">{product.vendor.studio} · {product.vendor.city}</p>
         <h1>{product.name}</h1>
-        <a className={styles.rating} href="#reviews">
-          <Star size={17} fill={average ? 'currentColor' : 'none'} />
-          {average ? average.toFixed(1) + ' · ' + reviews.length + (reviews.length === 1 ? ' review' : ' reviews') : 'No reviews yet'}
-        </a>
         <p className={styles.price}>{money(product.price)}</p>
         <p className={styles.description}>{product.description}</p>
         <dl>
@@ -65,13 +55,18 @@ function ProductDetails({ id }: { id: string }) {
           <dt>Dimensions</dt><dd>{product.dimensions}</dd>
           <dt>Build time</dt><dd>{product.buildDays} {product.buildDays === 1 ? 'day' : 'days'}</dd>
         </dl>
-        <CartControl product={product} wide />
+        <CartControl product={product} wide /><SavedButton id={product.id} />
       </div>
     </div>
-    <Reviews productId={id} reviews={reviews} onSave={saved => {
-      void refreshCatalogue();
-      setProduct({ ...product, reviews: [saved, ...reviews.filter(review => review.id !== saved.id)] });
-    }} />
+    {related.length > 0 && <section className={styles.suggestions} aria-label="Suggested products">
+      <h2>You may also like</h2>
+      <div className={styles.related} tabIndex={0} aria-label="Scroll suggested products">
+        {related.map(item => <Link key={item.id} href={'/customer/products/' + item.id}>
+          <FurniturePhoto src={item.images[0]} alt={item.name} />
+          <span>{item.name}</span><small>{money(item.price)}</small>
+        </Link>)}
+      </div>
+    </section>}
   </article>;
 }
 
@@ -111,7 +106,7 @@ function Gallery({ product }: { product: Product }) {
     const frame = viewport.current!;
     const photo = frame.querySelector('img');
     if (!photo?.naturalWidth) return;
-    const fit = Math.min(frame.clientWidth / photo.naturalWidth, frame.clientHeight / photo.naturalHeight);
+    const fit = Math.max(frame.clientWidth / photo.naturalWidth, frame.clientHeight / photo.naturalHeight);
     const limitX = Math.max(0, (photo.naturalWidth * fit * scale - frame.clientWidth) / 2);
     const limitY = Math.max(0, (photo.naturalHeight * fit * scale - frame.clientHeight) / 2);
     setOffset({ x: Math.max(-limitX, Math.min(x, limitX)), y: Math.max(-limitY, Math.min(y, limitY)) });
@@ -160,68 +155,4 @@ function Gallery({ product }: { product: Product }) {
       </button>)}
     </div>}
   </div>;
-}
-
-function Reviews({ productId, reviews, onSave }: { productId: string; reviews: Review[]; onSave: (review: Review) => void }) {
-  const { user, signIn } = useContext(StorefrontContext)!;
-  const own = reviews.find(review => review.mine);
-  const [comment, setComment] = useState('');
-  const words = countWords(comment);
-  const tooLong = words > reviewWordLimit;
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (tooLong) return;
-    const data = new FormData(event.currentTarget);
-    setBusy(true);
-    setError('');
-    try {
-      const saved = await api<Review>('products/' + encodeURIComponent(productId) + '/reviews', 'POST', {
-        score: Number(field(data, 'score')), comment: field(data, 'comment')
-      });
-      onSave(saved);
-      setEditing(false);
-    } catch (failure) { setError(messageOf(failure)); }
-    finally { setBusy(false); }
-  }
-
-  return <section id="reviews" className={styles.reviews}>
-    <div className={styles.reviewHeading}>
-      <h2>Customer reviews</h2>
-      {!editing && <button className="button outline" onClick={() => {
-        if (!user) return signIn();
-        setComment(own?.comment ?? '');
-        setEditing(true);
-      }}>
-        {!user ? 'Sign in to review' : own ? 'Edit your review' : 'Write a review'}
-      </button>}
-    </div>
-    {editing && <form className="stack" onSubmit={submit}>
-      <StarRating label="Rating" initial={own?.score} />
-      <label>Your review<textarea name="comment" rows={4} required maxLength={1500} value={comment}
-        onChange={event => setComment(event.target.value)} aria-describedby="word-count" aria-invalid={tooLong} /></label>
-      <small id="word-count" className={tooLong ? styles.overLimit : 'muted'} aria-live="polite">
-        {words} / {reviewWordLimit} words{tooLong && ' — Shorten your review to post it.'}
-      </small>
-      <small className="muted">Your first name will appear with your review.</small>
-      <Notice text={error} error />
-      <div className="button-row">
-        <button className="button solid" disabled={busy || tooLong}>{busy ? 'Saving…' : own ? 'Update review' : 'Post review'}</button>
-        <button type="button" className="button outline" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
-      </div>
-    </form>}
-    {!reviews.length && !editing && <p className="muted">Be the first to review this product.</p>}
-    {reviews.map(review => <article key={review.id}>
-      <div className={styles.byline}>
-        <strong>{review.mine ? 'You' : review.author}</strong>
-        <span aria-label={review.score + ' out of 5 stars'}>{'★'.repeat(review.score)}{'☆'.repeat(5 - review.score)}</span>
-        {review.demo && <small className="muted">Demo review</small>}
-        {review.updatedAt && <time dateTime={review.updatedAt}>{niceDate(review.updatedAt)}</time>}
-      </div>
-      <p>{review.comment}</p>
-    </article>)}
-  </section>;
 }

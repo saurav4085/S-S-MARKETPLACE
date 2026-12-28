@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { indianStates } from '../shared/indian-states';
 import { categories, stages } from '../shared/catalog';
 import { countWords, reviewWordLimit } from '../shared/reviews';
 
@@ -8,13 +9,19 @@ const password = z.string().min(6, 'Enter a password with at least 6 characters.
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{8,20}$/, 'Enter a valid phone number.');
 const address = z.string().trim().min(8).max(400);
 export const uuid = z.uuid();
+const registrationAddress = z.object({
+  firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().min(1).max(60),
+  address, city: name, state: z.enum(indianStates), pinCode: z.string().regex(/^[1-9][0-9]{5}$/),
+  phone: z.string().regex(/^[0-9]{10}$/)
+}).strict();
 export const register = z.object({
-  name, email, password, phone, address,
-  role: z.enum(['CUSTOMER', 'VENDOR']),
-  studio: name.optional(), city: name.optional()
-}).strict().refine(data => data.role !== 'VENDOR' || (data.studio && data.city), 'Studio name and city are required.');
+  name, email, password, phone: z.union([phone,z.literal('')]).default(''), address: z.union([address,z.literal('')]).default(''),
+  role: z.enum(['CUSTOMER','VENDOR']), studio: name.optional(), city: name.optional(), delivery: registrationAddress.optional()
+}).strict().refine(data=>data.role!=='VENDOR'||(data.studio&&data.city),'Studio name and city are required.');
 export const login = z.object({ email, password }).strict();
-export const profile = z.object({ name, phone, address }).strict();
+export const profile = z.object({ name, phone, address: address.optional(),
+  dateOfBirth: z.union([z.literal(''), z.iso.date().refine(value=>value <= new Date().toISOString().slice(0,10), 'Date of birth cannot be in the future.')]).optional()
+}).strict();
 export const claim = z.object({ bookingCode: uuid }).strict();
 export const kyc = z.object({
   contentType: z.enum(['image/jpeg', 'image/png', 'application/pdf']),
@@ -53,3 +60,12 @@ export const paymentProof = z.object({
   razorpay_order_id: z.string().regex(/^order_[a-zA-Z0-9]{1,64}$/),
   razorpay_signature: z.string().regex(/^[a-fA-F0-9]{64}$/)
 }).strict();
+
+export const savedAddress = z.object({
+  firstName: name, lastName: name, address, city: name, state: z.enum(indianStates),
+  pinCode: z.string().regex(/^[1-9][0-9]{5}$/, 'Enter a valid six-digit PIN code.'), phone: z.string().regex(/^[0-9]{10}$/, 'Enter a ten-digit contact number.')
+}).strict();
+
+export const customerCart = z.record(uuid, z.number().int().min(1).max(20)).refine(items => Object.keys(items).length <= 200, 'Cart is too large.');
+
+export const saveProduct = z.object({ saved: z.boolean() }).strict();

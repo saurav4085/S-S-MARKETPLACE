@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { sellingPrice, stageLabels } from '../../shared/catalog';
 import { api, documentPayload, field, FurniturePhoto, messageOf, Modal, money, niceDate, Notice, shortOrder, type Stage, type User } from '../client';
 import { Brand } from '../marketplace';
+import { Dropdown } from '../dropdown';
 import { ListingEditor } from '../vendor-dashboard';
 import { Analytics } from './analytics';
 
@@ -318,7 +319,7 @@ function Products({ rows, saved }: { rows: Product[]; saved: Saved }) {
       <div className="admin-gallery">{detail.images.map((src, index) => <FurniturePhoto key={index} src={src} alt={detail.name + ', view ' + (index + 1)} />)}</div>
     </Modal>}
     {editor && <ListingEditor listing={editor === 'new' ? null : editor} close={() => setEditor(null)}
-      fields={editor === 'new' && <label>Approved vendor<select name="vendorId" required>{options.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>}
+      fields={editor === 'new' && <Dropdown label="Approved vendor" name="vendorId" options={options} />}
       persist={(data, form) => editor === 'new'
         ? api('admin/products', 'POST', { ...data, vendorId: field(form, 'vendorId') })
         : api('admin/products/' + editor.id, 'PATCH', { ...data, updatedAt: editor.updatedAt })}
@@ -374,7 +375,7 @@ function Orders({ rows, saved }: { rows: Order[]; saved: Saved }) {
     {selected && <Modal title={'Assign ' + shortOrder(selected.id)} close={() => { setSelected(null); setError(''); }}>
       <p className="muted">{selected.shippingAddress}</p>
       <form className="stack" onSubmit={assign}>
-        <label>Delivery partner<select name="partnerId" defaultValue={selected.assignment?.partner.id}>{options.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
+        <Dropdown label="Delivery partner" name="partnerId" defaultValue={selected.assignment?.partner.id} options={options} />
         <Notice text={error} error /><button className="button solid" disabled={busy}>Save assignment</button>
       </form>
     </Modal>}

@@ -1,12 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, ChevronLeft, ChevronRight, Minus, Plus, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowRight, Minus, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { categories } from '../../shared/catalog';
 import { FurniturePhoto, money, type PaymentMode, type User, type Product } from '../client';
+import { Dropdown } from '../dropdown';
+import { categoryUrl, useSelectedCategories } from './categories';
 
 const productPath = (product: Product) => '/customer/products/' + product.id;
+
+// Match the demo listing's cover so a vendor's replacement photo still takes precedence.
+const highlightPhotos = new Map(['kesari', 'yara', 'neem', 'aaina'].map(name => [
+  `/furniture/${name}-studio.webp`, `/furniture/${name}-wide.webp`
+]));
 
 type Storefront = {
   products: Product[];
@@ -15,6 +22,7 @@ type Storefront = {
   signedInResolved: boolean;
   saveUser: (user: User) => void;
   signIn: () => void;
+  signOut: () => Promise<void>;
   paymentMode: PaymentMode;
   checkoutMessage: string;
   cart: Record<string, number>;
@@ -31,7 +39,8 @@ export function CustomerHome() {
   const popular = mostOrderedIds.map(id => products.find(product => product.id === id))
     .filter((product): product is Product => Boolean(product));
   const row = popular.length ? popular : products.slice(-4).reverse();
-  const highlights = categories.map(category => products.findLast(product => product.category === category))
+  const banners = products.filter(product => highlightPhotos.has(product.images[0]));
+  const highlights = banners.length ? banners : categories.map(category => products.findLast(product => product.category === category))
     .filter((product): product is Product => Boolean(product))
     .sort((a, b) => Number(row.includes(a)) - Number(row.includes(b)));
 
@@ -52,8 +61,8 @@ export function CustomerHome() {
 function ProductHighlights({ products }: { products: Product[] }) {
   const [{ index, direction }, setSlide] = useState({ index: 0, direction: 0 });
   const [reducedMotion, setReducedMotion] = useState(false);
-  const carousel = useRef<HTMLElement>(null);
-  const touch = useRef<React.Touch | null>(null);
+  const view = useRef<HTMLAnchorElement>(null);
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
   const count = products.length;
   const active = index % count;
   const outgoing = (active - direction + count) % count;
@@ -74,67 +83,67 @@ function ProductHighlights({ products }: { products: Product[] }) {
     if (count < 2 || reducedMotion) return;
     const timer = window.setInterval(() => {
       if (document.hidden || document.querySelector('dialog[open]')) return;
-      if (matchMedia('(hover: hover)').matches && carousel.current?.matches(':hover')) return;
-      if (carousel.current?.querySelector('.highlight-slide:focus-within')) return;
+      if (swipe.current || view.current?.matches(':focus, :hover')) return;
       move(1);
     }, 5000);
     return () => window.clearInterval(timer);
   }, [count, reducedMotion, move, active]);
 
-  return <section className="hero spotlight" ref={carousel} aria-label="Product highlights" aria-roledescription="carousel"
-    onTouchStart={event => { touch.current = event.touches.length === 1 ? event.touches[0] : null; }}
-    onTouchCancel={() => { touch.current = null; }}
-    onTouchEnd={event => {
-      const start = touch.current;
-      touch.current = null;
-      if (!start || count < 2) return;
-      const end = event.changedTouches[0];
-      const dx = end.clientX - start.clientX;
-      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(end.clientY - start.clientY)) move(dx < 0 ? 1 : -1);
+  const featured = products[active];
+  return <section className="spotlight" aria-label="Product highlights" aria-roledescription="carousel"
+    onKeyDown={event => {
+      if (count < 2 || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      move(event.key === 'ArrowLeft' ? -1 : 1);
+    }}
+    onPointerDown={event => {
+      if (count < 2 || !event.isPrimary || event.button !== 0 || event.target === view.current) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    }}
+    onLostPointerCapture={() => { swipe.current = null; }}
+    onPointerUp={event => {
+      const start = swipe.current;
+      if (start?.id !== event.pointerId) return;
+      swipe.current = null;
+      const dx = event.clientX - start.x;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(event.clientY - start.y)) move(dx < 0 ? 1 : -1);
     }}>
+    <h1 className="sr-only">Product highlights</h1>
     {products.map((product, position) => {
       const current = position === active;
       const leaving = direction !== 0 && position === outgoing;
       return <div key={product.id} className="highlight-slide" inert={!current}
         data-motion={current && direction ? 'enter' : leaving ? 'exit' : undefined}
         data-direction={direction} role="group" aria-roledescription="slide" aria-label={`${position + 1} of ${count}`}>
-        <div className="hero-copy">
-          <span className="eyebrow hero-label">Product highlights</span>
-          <h1>{product.name}</h1>
-          <p>{product.vendor.studio} · {product.wood} · {product.buildDays} days to build</p>
-          <strong>{money(product.price)}</strong>
-          <div className="landing-actions">
-            <Link className="button hero-button" href={productPath(product)}>View product <ArrowRight size={18} /></Link>
-            <Link className="button hero-secondary" href="/customer/browse">All products</Link>
-          </div>
-        </div>
-        <div className="hero-media">
-          <Link className="spotlight-photo" aria-label={'View ' + product.name} href={productPath(product)}>
-            <FurniturePhoto src={product.images[0]} alt={product.name} eager />
-          </Link>
-        </div>
+        <FurniturePhoto src={highlightPhotos.get(product.images[0]) ?? product.images[0]} alt={product.name} eager />
       </div>;
     })}
-    {count > 1 && <div className="spotlight-controls">
-      <button className="icon-button" aria-label="Previous highlight" onClick={() => move(-1)}><ChevronLeft size={18} /></button>
-      <span aria-live={reducedMotion ? 'polite' : 'off'}>{active + 1} / {count}</span>
-      <button className="icon-button" aria-label="Next highlight" onClick={() => move(1)}><ChevronRight size={18} /></button>
-    </div>}
+    <Link ref={view} className="spotlight-view" href={productPath(featured)}
+      aria-label={'View ' + featured.name} aria-keyshortcuts="ArrowLeft ArrowRight">View</Link>
   </section>;
 }
 
 export function BrowseProducts() {
   const { products } = useContext(StorefrontContext)!;
   const input = useRef<HTMLInputElement>(null);
-  const [types, setTypes] = useState<string[]>([]);
+  const types = useSelectedCategories();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filters = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useState('featured');
-  const [query, setQuery] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const priceFloor = 0;
+  const priceCeiling = products.length ? Math.ceil(Math.max(...products.map(p => p.price)) / 100) : 1;
+  const lower = minPrice === '' ? priceFloor : Number(minPrice);
+  const upper = maxPrice === '' ? priceCeiling : Number(maxPrice);
+  const invalidRange = minPrice !== '' && maxPrice !== '' && Number(minPrice) > Number(maxPrice);
+  const [search, setSearch] = useState({ text: '', scope: '' });
+  const query = search.scope === types.join() ? search.text : '';
   const deferredQuery = useDeferredValue(query);
 
-  const filterCount = types.length + Number(sort !== 'featured');
+  const filterCount = types.length + Number(sort !== 'featured') + Number(minPrice !== '' || maxPrice !== '');
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -145,24 +154,39 @@ export function BrowseProducts() {
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [filtersOpen]);
 
+  function setQuery(text: string, selected = types) {
+    setSearch({ text, scope: selected.join() });
+  }
+
+  function setTypes(selected: string[]) {
+    // Keep the search when refining filters, but start fresh on header navigation.
+    setQuery(query, selected);
+    window.history.replaceState(null, '', categoryUrl(selected));
+  }
+
   function resetFilters() {
     setTypes([]);
     setSort('featured');
+    setMinPrice('');
+    setMaxPrice('');
   }
 
   const visible = useMemo(() => {
     const terms = deferredQuery.toLowerCase().trim().split(/\s+/);
     const filtered = products.filter(product => {
       if (types.length && !types.includes(product.category)) return false;
+      if (!invalidRange && minPrice !== '' && product.price < Number(minPrice) * 100) return false;
+      if (!invalidRange && maxPrice !== '' && product.price > Number(maxPrice) * 100) return false;
       const text = [product.name, product.category, product.wood, product.materials, product.vendor.studio,
         product.vendor.city, product.description].join(' ').toLowerCase();
       return terms.every(term => text.includes(term));
     });
     if (sort === 'price-up') return filtered.sort((a, b) => a.price - b.price);
     if (sort === 'price-down') return filtered.sort((a, b) => b.price - a.price);
-    if (sort === 'rating') return filtered.sort((a, b) => (b.productRating ?? 0) - (a.productRating ?? 0));
+    // The catalogue API returns products in ascending creation order.
+    if (sort === 'newest') return filtered.reverse();
     return filtered;
-  }, [products, types, deferredQuery, sort]);
+  }, [products, types, deferredQuery, sort, minPrice, maxPrice, invalidRange]);
 
   function clearSearch() {
     setQuery('');
@@ -174,7 +198,7 @@ export function BrowseProducts() {
       <Search size={21} />
       <input ref={input} id="furniture-search" type="search" value={query}
         onChange={event => setQuery(event.target.value)}
-        placeholder="Search products or studios" aria-label="Search furniture" />
+        placeholder="Search products or studios" aria-label="Search products" />
       {query && <button className="icon-button" type="button" aria-label="Clear search" onClick={clearSearch}><X size={18} /></button>}
       <div className="filter-menu" ref={filters}
         onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setFiltersOpen(false); }}
@@ -188,7 +212,7 @@ export function BrowseProducts() {
           aria-controls="product-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
           <SlidersHorizontal size={20} />{filterCount > 0 && <span>{filterCount}</span>}
         </button>
-        {filtersOpen && <div className="filter-panel stack" id="product-filters">
+        <div className="filter-panel dropdown-panel stack" id="product-filters" inert={!filtersOpen}>
           <fieldset>
             <legend>Product type</legend>
             {categories.map(type => <label key={type}>
@@ -197,20 +221,35 @@ export function BrowseProducts() {
               {type}
             </label>)}
           </fieldset>
-          <label>Sort by<select value={sort} onChange={event => setSort(event.target.value)}>
-            <option value="featured">Featured</option>
-            <option value="price-down">Price: high to low</option>
-            <option value="price-up">Price: low to high</option>
-            <option value="rating">Highest rated</option>
-          </select></label>
+          <Dropdown label="Sort by" value={sort} onChange={setSort} options={[
+            { id: 'featured', label: 'Featured' },
+            { id: 'price-down', label: 'Price: high to low' },
+            { id: 'price-up', label: 'Price: low to high' },
+            { id: 'newest', label: 'New in' }
+          ]} />
+          <div className="price-slider">
+            <p className="price-slider-title">Price</p>
+            <div className="price-slider-values"><span>{money(lower * 100)}</span><span>{money(upper * 100)}</span></div>
+            <div className="price-slider-track">
+              <input type="range" aria-label="Minimum price" aria-valuetext={money(lower * 100)}
+                min={priceFloor} max={priceCeiling} step="1" value={lower}
+                style={{ zIndex: lower >= priceCeiling ? 3 : 1 }}
+                onChange={event => setMinPrice(Number(event.target.value) === priceFloor ? '' : String(Math.min(Number(event.target.value), upper)))} />
+              <input type="range" aria-label="Maximum price" aria-valuetext={money(upper * 100)}
+                min={priceFloor} max={priceCeiling} step="1" value={upper}
+                onChange={event => setMaxPrice(Number(event.target.value) === priceCeiling ? '' : String(Math.max(Number(event.target.value), lower)))} />
+            </div>
+          </div>
           <div className="button-row">
             <button className="text-button" onClick={resetFilters}>Reset</button>
             <button className="button solid" onClick={() => { setFiltersOpen(false); toggle.current?.focus(); }}>Done</button>
           </div>
-        </div>}
+        </div>
       </div>
     </div>
-    <p className="result-count" role="status">{visible.length} {visible.length === 1 ? 'product' : 'products'}</p>
+    <p className="result-count" role="status">
+      {visible.length} {visible.length === 1 ? 'product' : 'products'}{types.length === 1 && ' in ' + types[0]}
+    </p>
     {!products.length ? <p className="empty">No furniture is listed yet.</p> :
       visible.length ? <ProductGrid products={visible} /> :
       <div className="empty"><p>No products match your search and filters.</p>
@@ -221,18 +260,62 @@ export function BrowseProducts() {
 
 const ProductGrid = memo(function ProductGrid({ products }: { products: Product[] }) {
   return <div className="product-grid">{products.map(product => <article key={product.id} className="product-card">
-      <Link className="product-picture" aria-label={'View ' + product.name} href={productPath(product)}>
-        <FurniturePhoto src={product.images[0]} alt={product.name} />
-        {product.images.length > 1 && <span className="photo-flag">{product.images.length} views</span>}
-      </Link>
+      <ProductPreview product={product} />
       <div className="product-meta">
-        <div className="product-kicker"><span>{product.category}</span><span className="product-rating"><Star size={13} /> {product.productRating == null ? 'New' : product.productRating.toFixed(1)}</span></div>
         <Link className="product-name" href={productPath(product)}>{product.name}</Link>
-        <p>{product.vendor.studio} · {product.wood}</p>
-        <div className="product-bottom"><strong>{money(product.price)}</strong><CartControl product={product} /></div>
+        <strong>{money(product.price)}</strong>
       </div>
     </article>)}</div>;
 });
+
+function ProductPreview({ product }: { product: Product }) {
+  const { name, images } = product;
+  const count = images.length;
+  const [mode, setMode] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [index, setIndex] = useState(0);
+  const active = index < count ? index : 0;
+
+  useEffect(() => {
+    if (mode !== 'playing' || count < 2) return;
+    const timer = window.setTimeout(() => setIndex((active + 1) % count), active === 0 ? 1000 : 1800);
+    return () => window.clearTimeout(timer);
+  }, [mode, active, count]);
+
+  function select(position: number) {
+    setMode('paused');
+    setIndex(position);
+  }
+
+  return <div className="product-preview"
+    onPointerEnter={event => {
+      if (count > 1 && event.pointerType !== 'touch' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setMode('playing');
+      }
+    }}
+    onPointerLeave={event => { if (mode !== 'idle' && event.pointerType !== 'touch') select(0); }}>
+    <Link className="product-picture" aria-label={'View ' + name} href={productPath(product)}>
+      <FurniturePhoto src={images[0]} alt={name} />
+      {mode !== 'idle' && images.slice(1).map((src, i) =>
+        <img key={i} src={src} alt="" referrerPolicy="no-referrer"
+          className="preview-photo" data-active={i + 1 === active}
+          onLoad={event => { event.currentTarget.dataset.loaded = 'true'; }} />)}
+    </Link>
+    {count > 1 && <div className="preview-dots" role="group" aria-label={name + ' photos'}
+      onFocus={() => setMode('paused')}>
+      {images.map((_, i) => <button type="button" key={i}
+        aria-label={`Show photo ${i + 1} of ${count} for ${name}`}
+        aria-pressed={active === i} tabIndex={active === i ? 0 : -1}
+        onClick={() => select(i)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const target = (i + (event.key === 'ArrowRight' ? 1 : -1) + count) % count;
+          select(target);
+          event.currentTarget.parentElement?.querySelectorAll('button')[target].focus();
+        }} />)}
+    </div>}
+  </div>;
+}
 
 export function CartControl({ product, wide = false }: { product: Product; wide?: boolean }) {
   const { cart, changeQuantity } = useContext(StorefrontContext)!;

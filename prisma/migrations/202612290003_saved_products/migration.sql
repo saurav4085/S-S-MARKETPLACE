@@ -1,0 +1,1 @@
+ALTER TABLE "CustomerCart" ADD COLUMN "saved" JSONB NOT NULL DEFAULT '[]';
